@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comentários do Overleaf</title>
+<meta name="description" content="Extrai os comentários do painel de revisão do Overleaf a partir da página salva no navegador, com arquivo e linha de cada comentário. Tudo roda no seu navegador.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+  :root {
+    --bg: #f7f7f5;
+    --surface: #ffffff;
+    --surface-2: #f0efeb;
+    --text: #1d1d1b;
+    --muted: #6b6a66;
+    --border: #e2e0da;
+    --accent: #13795b;
+    --accent-soft: #e3f2ec;
+    --warn: #9a5b00;
+    --warn-soft: #fbf0dc;
+    --mark: #fde68a;
+    --radius: 10px;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #161615;
+      --surface: #1f1f1d;
+      --surface-2: #2a2a27;
+      --text: #ecebe7;
+      --muted: #a3a29c;
+      --border: #363632;
+      --accent: #4cc39a;
+      --accent-soft: #1b3a2f;
+      --warn: #f0b75a;
+      --warn-soft: #3a2c14;
+      --mark: #6b5310;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; letter-spacing: -0.01em; }
+  h2 { font-size: 1.05rem; margin: 0 0 6px; }
+  .lead { color: var(--muted); margin: 0 0 20px; }
+  .privacy {
+    display: inline-flex; gap: 8px; align-items: center;
+    background: var(--accent-soft); color: var(--accent);
+    padding: 6px 12px; border-radius: 999px; font-size: 0.85rem; font-weight: 500;
+    margin-bottom: 24px;
+  }
+  details.help {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 12px 16px; margin-bottom: 20px;
+  }
+  details.help summary { cursor: pointer; font-weight: 600; }
+  details.help ol { margin: 10px 0 4px; padding-left: 20px; }
+  details.help li { margin: 4px 0; }
+  .steps { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 720px) { .steps { grid-template-columns: 1fr; } }
+  .drop {
+    background: var(--surface); border: 1.5px dashed var(--border);
+    border-radius: var(--radius); padding: 18px; position: relative;
+    transition: border-color .15s, background .15s;
+  }
+  .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  .drop.ok { border-style: solid; border-color: var(--accent); }
+  .drop .num {
+    display: inline-grid; place-items: center; width: 24px; height: 24px;
+    border-radius: 50%; background: var(--surface-2); font-weight: 700; font-size: .85rem;
+    margin-right: 8px;
+  }
+  .drop.ok .num { background: var(--accent); color: var(--surface); }
+  .drop p { color: var(--muted); margin: 4px 0 12px; font-size: .9rem; }
+  .drop .status { font-size: .88rem; margin-top: 10px; min-height: 1.4em; }
+  .drop .status.err { color: #c0392b; }
+  label.btn, button {
+    display: inline-block; cursor: pointer; font: inherit; font-size: .9rem; font-weight: 600;
+    padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text);
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  input[type=file] { display: none; }
+  .optional { font-weight: 400; color: var(--muted); font-size: .85rem; }
+  #results { margin-top: 28px; }
+  .summary { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+  .chip {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 12px; font-size: .88rem;
+  }
+  .chip b { font-size: 1.1rem; margin-right: 4px; }
+  .chip.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn); }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; }
+  .toolbar select {
+    font: inherit; font-size: .9rem; padding: 7px 10px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  }
+  .spacer { flex: 1; }
+  .notice {
+    background: var(--warn-soft); color: var(--warn); border-radius: var(--radius);
+    padding: 10px 14px; font-size: .9rem; margin-bottom: 16px;
+  }
+  .file-group h3 {
+    font-size: .95rem; margin: 22px 0 8px; font-family: ui-monospace, Menlo, monospace;
+    display: flex; gap: 8px; align-items: baseline;
+  }
+  .file-group h3 span { color: var(--muted); font-family: system-ui, sans-serif; font-weight: 400; font-size: .85rem; }
+  .thread {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 12px 14px; margin-bottom: 10px;
+  }
+  .thread-head { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: .82rem; color: var(--muted); margin-bottom: 6px; }
+  .thread-head .id { font-weight: 700; color: var(--text); }
+  .thread-head .line { font-family: ui-monospace, Menlo, monospace; }
+  .msg { margin: 6px 0; }
+  .msg + .msg { border-top: 1px solid var(--border); padding-top: 8px; }
+  .msg .who { font-size: .82rem; color: var(--muted); }
+  .msg .who b { color: var(--text); font-weight: 600; }
+  .trunc { color: var(--warn); font-size: .8rem; font-weight: 600; margin-left: 6px; }
+  .ctx {
+    margin-top: 8px; font-family: ui-monospace, Menlo, monospace; font-size: .8rem;
+    background: var(--surface-2); border-radius: 6px; padding: 8px 10px;
+    white-space: pre-wrap; word-break: break-word; color: var(--muted);
+  }
+  .ctx mark { background: var(--mark); color: var(--text); padding: 0 1px; border-radius: 2px; }
+  footer { margin-top: 48px; color: var(--muted); font-size: .82rem; }
+  footer a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Comentários do Overleaf</h1>
+  <p class="lead">Extraia os comentários do painel de revisão do Overleaf, com o arquivo e a linha do <code>.tex</code> de cada um, e baixe em CSV ou Markdown.</p>
+  <div class="privacy">🔒 Tudo roda no seu navegador. Nenhum arquivo é enviado para servidor algum.</div>
+
+  <details class="help">
+    <summary>Como salvar a página do Overleaf</summary>
+    <ol>
+      <li>Abra o projeto no Overleaf, abra o painel <b>Review</b> e clique na aba <b>Overview</b>.</li>
+      <li>Deixe todos os grupos de arquivos abertos e clique em <b>“Show more”</b> nos comentários longos (os que terminam em “...”). O Overleaf só salva o texto que está visível.</li>
+      <li>No Chrome: <b>Arquivo → Salvar página como… → “Página da Web, completa”</b>. Envie aqui o arquivo <code>.html</code> gerado (ou um <code>.zip</code> com ele).</li>
+      <li>Para ter as linhas, baixe o código-fonte no Overleaf (<b>Menu → Download → Source</b>) e envie o <code>.zip</code> no passo 2.</li>
+    </ol>
+  </details>
+
+  <div class="steps">
+    <div class="drop" id="drop-page">
+      <h2><span class="num">1</span>Página salva do Overleaf</h2>
+      <p>O <code>.html</code> salvo pelo Chrome, ou um <code>.zip</code> que o contenha.</p>
+      <label class="btn">Escolher arquivo<input type="file" id="in-page" accept=".html,.htm,.zip"></label>
+      <div class="status" id="st-page">Ou arraste o arquivo para cá.</div>
+    </div>
+    <div class="drop" id="drop-src">
+      <h2><span class="num">2</span>Código-fonte <span class="optional">(opcional, para as linhas)</span></h2>
+      <p>O <code>.zip</code> de <i>Download → Source</i>, ou os arquivos <code>.tex</code>.</p>
+      <label class="btn">Escolher arquivos<input type="file" id="in-src" accept=".zip,.tex" multiple></label>
+      <div class="status" id="st-src">Ou arraste os arquivos para cá.</div>
+    </div>
+  </div>
+
+  <section id="results" hidden>
+    <div class="summary" id="summary"></div>
+    <div id="notices"></div>
+    <div class="toolbar">
+      <select id="filter" aria-label="Filtrar por arquivo"></select>
+      <div class="spacer"></div>
+      <button id="dl-csv" class="primary">Baixar CSV</button>
+      <button id="dl-md">Baixar Markdown</button>
+    </div>
+    <div id="list"></div>
+  </section>
+
+  <footer>
+    Baseado em <a href="https://github.com/adakite/extract-overleaf-comments">extract-overleaf-comments</a> (MIT).
+    A ferramenta só lê os comentários presentes na página salva.
+  </footer>
+</main>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------------------
+// Core (no DOM rendering here; exposed on window.OCE for testing)
+// ---------------------------------------------------------------------------
+const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
+const isTruncated = (s) => s.endsWith("...") || s.endsWith("…");
+
+async function readPageBlob(file) {
+  const name = file.name.toLowerCase();
+  if (name.endsWith(".zip")) {
+    const zip = await JSZip.loadAsync(file);
+    const htmls = Object.values(zip.files).filter((f) =>
+      !f.dir && /\.html?$/i.test(f.name) &&
+      !f.name.startsWith("__MACOSX/") && !f.name.split("/").pop().startsWith("._"));
+    if (!htmls.length) throw new Error("Nenhum arquivo .html dentro do .zip.");
+    // Largest HTML is the saved Overleaf page (same rule as the Python tool).
+    const sized = await Promise.all(htmls.map(async (f) => ({ f, text: await f.async("string") })));
+    sized.sort((a, b) => b.text.length - a.text.length);
+    return { name: sized[0].f.name.split("/").pop(), html: sized[0].text };
+  }
+  return { name: file.name, html: await file.text() };
+}
+
+async function readSourceBlobs(files) {
+  const tex = new Map();
+  for (const file of files) {
+    if (file.name.toLowerCase().endsWith(".zip")) {
+      const zip = await JSZip.loadAsync(file);
+      for (const f of Object.values(zip.files)) {
+        if (f.dir || !/\.tex$/i.test(f.name) || f.name.startsWith("__MACOSX/")) continue;
+        tex.set(f.name, normalizeNewlines(await f.async("string")));
+      }
+    } else if (/\.tex$/i.test(file.name)) {
+      tex.set(file.webkitRelativePath || file.name, normalizeNewlines(await file.text()));
+    }
+  }
+  return tex;
+}
+
+// Overleaf counts positions on "\n"-separated text.
+const normalizeNewlines = (s) => s.replace(/\r\n?/g, "\n");
+
+function extractComments(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const nodes = doc.querySelectorAll(".collapsible-file-header, .review-panel-entry-comment");
+  const rows = [];
+  let currentFile = "";
+  let thread = 0;
+  for (const node of nodes) {
+    if (node.classList.contains("collapsible-file-header")) {
+      // Own text only: skips the icon span and the count badge.
+      currentFile = clean([...node.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(" "));
+      continue;
+    }
+    thread += 1;
+    const bodies = node.querySelectorAll(".review-panel-comment-body");
+    const users = node.querySelectorAll(".review-panel-entry-user");
+    const times = node.querySelectorAll(".review-panel-entry-time");
+    bodies.forEach((b, i) => {
+      const body = clean(b.textContent);
+      if (!body) return;
+      rows.push({
+        thread: "T" + String(thread).padStart(3, "0"),
+        message: i + 1,
+        file: currentFile,
+        data_pos: node.getAttribute("data-pos") || "",
+        data_top: node.getAttribute("data-top") || "",
+        author: users[i] ? clean(users[i].textContent) : "",
+        time: times[i] ? clean(times[i].textContent) : "",
+        possibly_truncated: isTruncated(body),
+        comment: body,
+      });
+    });
+  }
+  // File open in the editor: used for comments without a file header ("Current file" tab).
+  const openTab = doc.querySelector('[aria-selected="true"][aria-label$=".tex"]');
+  return { rows, openFile: openTab ? openTab.getAttribute("aria-label") : "" };
+}
+
+function resolveTex(file, tex, openFile) {
+  const name = file || openFile;
+  if (!name || !tex.size) return null;
+  if (tex.has(name)) return name;
+  const base = name.split("/").pop();
+  const matches = [...tex.keys()].filter((k) => k.split("/").pop() === base);
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function mapRows(rows, tex, openFile = "") {
+  return rows.map((row) => {
+    const out = { ...row, line: "", column: "", latex_context: "", latex_offset_context: "", tex_file: "",
+      ctx_before: "", ctx_after: "" };
+    const key = resolveTex(row.file, tex, openFile);
+    if (key === null || !/^\d+$/.test(row.data_pos)) return out;
+    const text = tex.get(key);
+    const pos = Math.max(0, Math.min(parseInt(row.data_pos, 10), text.length));
+    const lastNl = text.lastIndexOf("\n", pos - 1);
+    let end = text.indexOf("\n", pos);
+    if (end === -1) end = text.length;
+    out.tex_file = key;
+    out.line = text.slice(0, pos).split("\n").length;
+    out.column = lastNl === -1 ? pos + 1 : pos - lastNl;
+    out.latex_context = text.slice(lastNl + 1, end).trim();
+    const r = 90;
+    out.ctx_before = clean(text.slice(Math.max(0, pos - r), pos));
+    out.ctx_after = clean(text.slice(pos, Math.min(text.length, pos + r)));
+    out.latex_offset_context = clean(text.slice(Math.max(0, pos - r), pos) + "[[POS]]" + text.slice(pos, pos + r));
+    return out;
+  });
+}
+
+const CSV_FIELDS = ["thread", "message", "file", "data_pos", "data_top", "line", "column", "author", "time",
+  "possibly_truncated", "comment", "latex_offset_context", "latex_context"];
+
+function toCSV(rows) {
+  const esc = (v) => {
+    const s = typeof v === "boolean" ? (v ? "True" : "False") : String(v ?? "");
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  };
+  const lines = [CSV_FIELDS.join(",")];
+  for (const r of rows) lines.push(CSV_FIELDS.map((f) => esc(r[f])).join(","));
+  return lines.join("\r\n") + "\r\n";
+}
+
+function toMarkdown(rows) {
+  const out = ["# Overleaf Comments Extraction", "",
+    `Extracted ${rows.length} messages including replies.`,
+    `${rows.filter((r) => r.possibly_truncated).length} messages appear truncated in the saved DOM.`, ""];
+  for (const r of rows) {
+    let title = `## ${r.thread}.${r.message}`;
+    if (r.file) title += ` - ${r.file}`;
+    title += r.line ? ` - LaTeX line ${r.line}` : ` - pos ${r.data_pos}`;
+    if (r.possibly_truncated) title += " [possibly truncated]";
+    out.push(title, "", `**File:** ${r.file || "(current file)"}`, "", `**Author:** ${r.author}`, "",
+      `**Time:** ${r.time}`, "", `**data-pos:** \`${r.data_pos}\`; **data-top:** \`${r.data_top}\``, "",
+      `**Comment:** ${r.comment}`, "");
+    if (r.latex_offset_context) out.push("**LaTeX offset context:**", "", "```latex", r.latex_offset_context, "```", "");
+    if (r.latex_context) out.push("**LaTeX context:**", "", "```latex", r.latex_context, "```", "");
+  }
+  return out.join("\n");
+}
+
+window.OCE = { readPageBlob, readSourceBlobs, extractComments, mapRows, toCSV, toMarkdown };
+
+// ---------------------------------------------------------------------------
+// UI
+// ---------------------------------------------------------------------------
+const state = { page: null, tex: new Map(), mapped: [] };
+const $ = (id) => document.getElementById(id);
+const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function setStatus(id, text, isErr = false) {
+  const el = $(id);
+  el.textContent = text;
+  el.classList.toggle("err", isErr);
+}
+
+async function onPage(files) {
+  if (!files.length) return;
+  try {
+    state.page = await readPageBlob(files[0]);
+    const { rows } = extractComments(state.page.html);
+    $("drop-page").classList.add("ok");
+    setStatus("st-page", `✓ ${state.page.name}: ${rows.length} mensagens encontradas.`);
+    refresh();
+  } catch (e) {
+    $("drop-page").classList.remove("ok");
+    setStatus("st-page", "Não consegui ler: " + e.message, true);
+  }
+}
+
+async function onSource(files) {
+  if (!files.length) return;
+  try {
+    state.tex = await readSourceBlobs([...files]);
+    if (!state.tex.size) throw new Error("nenhum arquivo .tex encontrado.");
+    $("drop-src").classList.add("ok");
+    setStatus("st-src", `✓ ${state.tex.size} arquivos .tex carregados.`);
+    refresh();
+  } catch (e) {
+    $("drop-src").classList.remove("ok");
+    setStatus("st-src", "Não consegui ler: " + e.message, true);
+  }
+}
+
+function refresh() {
+  if (!state.page) return;
+  const { rows, openFile } = extractComments(state.page.html);
+  state.mapped = mapRows(rows, state.tex, openFile);
+  render(openFile);
+}
+
+function render(openFile) {
+  const rows = state.mapped;
+  $("results").hidden = false;
+  const threads = new Set(rows.map((r) => r.thread));
+  const files = [...new Set(rows.map((r) => r.file || openFile || "(arquivo aberto)"))];
+  const trunc = rows.filter((r) => r.possibly_truncated).length;
+
+  $("summary").innerHTML =
+    `<div class="chip"><b>${rows.length}</b>mensagens</div>` +
+    `<div class="chip"><b>${threads.size}</b>conversas</div>` +
+    `<div class="chip"><b>${files.length}</b>${files.length === 1 ? "arquivo" : "arquivos"}</div>` +
+    (trunc ? `<div class="chip warn"><b>${trunc}</b>${trunc === 1 ? "cortada" : "cortadas"}</div>` : "");
+
+  const notices = [];
+  if (!rows.length) notices.push("Nenhum comentário na página. Confira se o painel Review estava aberto quando você salvou.");
+  if (trunc) notices.push(`${trunc} ${trunc === 1 ? "mensagem saiu cortada" : "mensagens saíram cortadas"} porque não foram expandidas com “Show more” antes de salvar. O resto do texto não está na página.`);
+  if (state.tex.size) {
+    const missing = [...new Set(rows.filter((r) => !r.tex_file).map((r) => r.file || openFile).filter(Boolean))];
+    if (missing.length) notices.push("Sem .tex correspondente (linhas em branco): " + missing.map(escapeHtml).join(", "));
+  } else if (rows.length) {
+    notices.push("Envie o código-fonte no passo 2 para ver a linha de cada comentário.");
+  }
+  $("notices").innerHTML = notices.map((n) => `<div class="notice">${n}</div>`).join("");
+
+  const sel = $("filter");
+  const prev = sel.value;
+  sel.innerHTML = `<option value="">Todos os arquivos</option>` +
+    files.map((f) => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`).join("");
+  sel.value = files.includes(prev) ? prev : "";
+  renderList(openFile);
+}
+
+function renderList(openFile) {
+  const only = $("filter").value;
+  const groups = new Map();
+  for (const r of state.mapped) {
+    const f = r.file || openFile || "(arquivo aberto)";
+    if (only && f !== only) continue;
+    if (!groups.has(f)) groups.set(f, new Map());
+    const g = groups.get(f);
+    if (!g.has(r.thread)) g.set(r.thread, []);
+    g.get(r.thread).push(r);
+  }
+  let html = "";
+  for (const [file, threads] of groups) {
+    html += `<div class="file-group"><h3>${escapeHtml(file)}<span>${threads.size} ${threads.size === 1 ? "conversa" : "conversas"}</span></h3>`;
+    for (const [id, msgs] of threads) {
+      const first = msgs[0];
+      html += `<div class="thread"><div class="thread-head"><span class="id">${id}</span>` +
+        (first.line ? `<span class="line">linha ${first.line}, col. ${first.column}</span>` : `<span class="line">pos ${escapeHtml(first.data_pos)}</span>`) +
+        `</div>`;
+      for (const m of msgs) {
+        html += `<div class="msg"><div class="who"><b>${escapeHtml(m.author)}</b> · ${escapeHtml(m.time)}` +
+          (m.possibly_truncated ? `<span class="trunc">cortada</span>` : "") +
+          `</div><div>${escapeHtml(m.comment)}</div></div>`;
+      }
+      if (first.tex_file) {
+        html += `<div class="ctx">…${escapeHtml(first.ctx_before)}<mark>▍</mark>${escapeHtml(first.ctx_after)}…</div>`;
+      }
+      html += `</div>`;
+    }
+    html += `</div>`;
+  }
+  $("list").innerHTML = html;
+}
+
+function download(name, text, type) {
+  const blob = new Blob(["﻿" + text], { type });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function baseName() {
+  return (state.page?.name || "overleaf").replace(/ - Online LaTeX Editor Overleaf.*$/i, "").replace(/\.(html?|zip)$/i, "") + "_comentarios";
+}
+
+function wireDrop(zoneId, inputId, handler) {
+  const zone = $(zoneId);
+  $(inputId).addEventListener("change", (e) => handler(e.target.files));
+  ["dragenter", "dragover"].forEach((t) => zone.addEventListener(t, (e) => { e.preventDefault(); zone.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((t) => zone.addEventListener(t, (e) => { e.preventDefault(); zone.classList.remove("over"); }));
+  zone.addEventListener("drop", (e) => handler(e.dataTransfer.files));
+}
+
+wireDrop("drop-page", "in-page", onPage);
+wireDrop("drop-src", "in-src", onSource);
+$("filter").addEventListener("change", () => renderList(extractComments(state.page.html).openFile));
+$("dl-csv").addEventListener("click", () => download(baseName() + ".csv", toCSV(state.mapped), "text/csv;charset=utf-8"));
+$("dl-md").addEventListener("click", () => download(baseName() + ".md", toMarkdown(state.mapped), "text/markdown;charset=utf-8"));
+</script>
+</body>
+</html>
